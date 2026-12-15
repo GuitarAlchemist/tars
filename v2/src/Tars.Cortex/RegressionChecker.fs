@@ -36,20 +36,35 @@ module RegressionChecker =
           Severity: RegressionSeverity
           StepChanges: StepChange list
           Warnings: string list
-          IsRegression: bool }
+          IsRegression: bool
+          /// Always "structural-only": comparison covers step kinds/statuses/counts, never musical content.
+          Coverage: string }
 
     // =========================================================================
     // Helpers
     // =========================================================================
 
     /// Sanitize a goal string into a safe file-system friendly golden name.
+    /// ASCII goals keep their legacy name (existing baselines stay addressable and unmoved).
+    /// Goals containing non-ASCII characters (e.g. mi♭ vs mi♮) are lossy under the slug, so a
+    /// short hash of the exact goal is appended to keep their identities distinct. Old baselines
+    /// saved under the lossy slug are NOT migrated: they are simply not matched (fail-closed).
     let goalToGoldenName (goal: string) : string =
         let cleaned =
             Regex.Replace(goal.ToLowerInvariant().Trim(), @"[^a-z0-9]+", "_")
         let trimmed =
             cleaned.Trim('_')
-        if trimmed.Length > 80 then trimmed.Substring(0, 80).TrimEnd('_')
-        else trimmed
+        let slug =
+            if trimmed.Length > 80 then trimmed.Substring(0, 80).TrimEnd('_')
+            else trimmed
+        if goal |> Seq.exists (fun c -> int c > 127) then
+            let bytes = Text.Encoding.UTF8.GetBytes(goal.Normalize(Text.NormalizationForm.FormC).Trim())
+            let hash = Security.Cryptography.SHA256.HashData bytes |> Convert.ToHexString
+            sprintf "%s_%s" slug (hash.Substring(0, 8).ToLowerInvariant())
+        else slug
+
+    let private sameGoal (a: string) (b: string) =
+        String.Equals(a.Normalize(Text.NormalizationForm.FormC).Trim(), b.Normalize(Text.NormalizationForm.FormC).Trim(), StringComparison.Ordinal)
 
     /// Compute a 0.0-1.0 drift score from a list of trace diffs.
     /// Each diff field contributes a weighted fraction.
@@ -94,7 +109,23 @@ module RegressionChecker =
             Option.None
         else
             let canonical = GoldenTraceStore.toCanonical result.Trace
+            let storedGoal =
+                match GoldenTraceStore.load goldenName with
+                | Ok g -> Some g.Goal
+                | Error _ -> Option.None
             let comparison = GoldenTraceStore.compareAgainstGolden goldenName canonical
+            // Fail closed: a baseline stored for a different goal is never a PASS.
+            let goalMismatch =
+                match storedGoal with
+                | Some g -> not (sameGoal g goal)
+                | Option.None -> false
+            let comparison =
+                if goalMismatch then
+                    { comparison with
+                        Diffs =
+                            { Field = "GoalIdentity"; Expected = storedGoal.Value; Actual = goal }
+                            :: comparison.Diffs }
+                else comparison
 
             let stepChanges =
                 comparison.Diffs
@@ -103,12 +134,16 @@ module RegressionChecker =
                       Expected = d.Expected
                       Actual = d.Actual })
 
-            let driftScore = computeDriftScore comparison.Diffs result.Metrics.TotalSteps
+            let driftScore =
+                if goalMismatch then 1.0
+                else computeDriftScore comparison.Diffs result.Metrics.TotalSteps
             let severity = classifySeverity driftScore
 
             let warnings =
                 [ if driftScore > 0.5 then
                       sprintf "CRITICAL regression detected (drift=%.2f) against golden '%s'" driftScore goldenName
+                  if goalMismatch then
+                      sprintf "Golden '%s' belongs to a different goal; refusing to compare (baseline identity mismatch)" goldenName
                   if comparison.Diffs |> List.exists (fun d -> d.Field = "FinalStatus") then
                       "Final execution status changed from golden baseline"
                   if comparison.Diffs |> List.exists (fun d -> d.Field = "FailedSteps") then
@@ -120,7 +155,8 @@ module RegressionChecker =
                   Severity = severity
                   StepChanges = stepChanges
                   Warnings = warnings
-                  IsRegression = driftScore > 0.0 }
+                  IsRegression = driftScore > 0.0
+                  Coverage = "structural-only" }
 
     /// <summary>
     /// Maybe promote a successful WoT result to a golden trace.
@@ -144,6 +180,9 @@ module RegressionChecker =
             else
                 // Golden exists — check if the new result is better
                 match GoldenTraceStore.load goldenName with
+                | Ok existing when not (sameGoal existing.Goal goal) ->
+                    // Baseline belongs to a different goal: never overwrite it.
+                    Option.None
                 | Ok existing ->
                     let existingRate =
                         if existing.TotalSteps > 0 then
@@ -167,7 +206,7 @@ module RegressionChecker =
     let formatReport (report: RegressionReport) : string =
         let severityStr =
             match report.Severity with
-            | RegressionSeverity.None -> "PASS"
+            | RegressionSeverity.None -> "PASS (structural-only; musical content not checked)"
             | Minor -> "MINOR"
             | Major -> "MAJOR"
             | Critical -> "CRITICAL"

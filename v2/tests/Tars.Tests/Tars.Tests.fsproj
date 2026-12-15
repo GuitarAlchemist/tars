@@ -107,6 +107,7 @@
     <Compile Include="WorkflowOfThought\WotDiffTests.fs" />
     <Compile Include="WorkflowOfThought\WoTControllerTests.fs" />
     <Compile Include="WoTGoldenTraceTests.fs" />
+    <Compile Include="RegressionCheckerTests.fs" />
     <Compile Include="WotPersistenceTests.fs" />
     <Compile Include="WorkflowOfThought\EvidenceProvenanceTests.fs" />
     <Compile Include="PromotionPipelineTests.fs" />

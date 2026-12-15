@@ -133,14 +133,21 @@ module GoldenTraceStore =
     // Storage Operations
     // =========================================================================
 
-    let private goldenDir = ".wot/goldens"
+    /// Golden directory. TARS_GOLDEN_DIR overrides it (used by tests so they never touch real baselines).
+    let private goldenDirDefault = ".wot/goldens"
+
+    let private goldenDirNow () =
+        match Environment.GetEnvironmentVariable "TARS_GOLDEN_DIR" with
+        | null | "" -> goldenDirDefault
+        | d -> d
 
     let private ensureDir () =
-        if not (Directory.Exists goldenDir) then
-            Directory.CreateDirectory goldenDir |> ignore
+        let dir = goldenDirNow ()
+        if not (Directory.Exists dir) then
+            Directory.CreateDirectory dir |> ignore
 
     let private goldenPath (name: string) =
-        Path.Combine(goldenDir, sprintf "%s.golden.json" name)
+        Path.Combine(goldenDirNow (), sprintf "%s.golden.json" name)
 
     /// Save a golden trace to disk.
     let save (name: string) (golden: CanonicalGolden) : Result<string, string> =
@@ -165,7 +172,7 @@ module GoldenTraceStore =
     /// List all available golden traces.
     let listAll () : string list =
         ensureDir ()
-        Directory.GetFiles(goldenDir, "*.golden.json")
+        Directory.GetFiles(goldenDirNow (), "*.golden.json")
         |> Array.map (fun p -> 
             Path.GetFileName(p).Replace(".golden.json", ""))
         |> Array.toList
