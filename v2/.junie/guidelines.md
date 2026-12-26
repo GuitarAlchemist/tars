@@ -3,7 +3,7 @@
 ## 1. Build/Configuration Instructions
 
 ### Prerequisites
-- .NET 10.0 SDK (Preview or RC depending on availability for `net10.0`)
+- .NET 11.0 SDK
 - Docker (required for `Tars.Sandbox`)
 
 ### Building the Project
@@ -58,7 +58,7 @@ let ``My test`` () =
 ## 3. Additional Development Information
 
 - **Language**: F#
-- **Framework**: .NET 10.0 (`net10.0`)
+- **Framework**: .NET 11.0 (`net11.0`)
 - **Code Style**: Follow standard F# coding conventions.
 - **Key Libraries**:
     - `Docker.DotNet`: Used in `Tars.Sandbox` for container management.

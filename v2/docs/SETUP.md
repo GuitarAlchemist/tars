@@ -45,11 +45,11 @@ Set-ExecutionPolicy Bypass -Scope Process -Force
 iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
 ```
 
-### Step 2: Install .NET 10 SDK
+### Step 2: Install .NET 11 SDK
 
 ```powershell
 # Using Winget
-winget install Microsoft.DotNet.SDK.10
+winget install Microsoft.DotNet.SDK.11
 
 # Or using Chocolatey
 choco install dotnet-sdk -y

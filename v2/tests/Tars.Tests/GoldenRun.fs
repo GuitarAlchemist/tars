@@ -14,10 +14,10 @@ type GoldenRun(output: ITestOutputHelper) =
         // Locate the CLI project file
         let currentDir = Directory.GetCurrentDirectory()
         output.WriteLine($"Current directory: {currentDir}")
-        // Navigate up from bin/Debug/net10.0
+        // Navigate up from bin/Debug/net11.0
         let repoRoot =
             let d = DirectoryInfo(currentDir)
-            // Depending on runner, might be in .../tests/Tars.Tests/bin/Debug/net10.0
+            // Depending on runner, might be in .../tests/Tars.Tests/bin/Debug/net11.0
             // traverse up until we find Tars.sln
             let rec findRoot (dir: DirectoryInfo) =
                 if isNull dir then

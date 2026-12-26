@@ -60,7 +60,7 @@ Foundation       LLM Abstraction (Ollama/vLLM/Anthropic/llama.cpp),
 
 ### Prerequisites
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
 - [Ollama](https://ollama.ai/) with at least one model (`ollama pull llama3.2:3b`)
 
 ### Build and Run

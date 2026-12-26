@@ -10,7 +10,7 @@ dotnet build          # full build
 dotnet test           # ~820 tests (4 skipped for Docker)
 ```
 
-Solution: `v2/Tars.sln`, target: `net10.0`.
+Solution: `v2/Tars.sln`, target: `net11.0`.
 
 ## Layout
 

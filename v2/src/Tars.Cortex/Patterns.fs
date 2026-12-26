@@ -64,7 +64,7 @@ module Patterns =
     let private parseReActResponse (response: string) : ReActParse =
         let lines = response.Split([| '\n'; '\r' |], StringSplitOptions.RemoveEmptyEntries)
 
-        let findValue prefix =
+        let findValue (prefix: string) =
             lines
             |> Array.tryFind (fun l -> l.Trim().StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             |> Option.map (fun l -> l.Substring(l.IndexOf(':') + 1).Trim())
