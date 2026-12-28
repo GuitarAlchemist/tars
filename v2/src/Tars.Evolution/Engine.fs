@@ -998,12 +998,20 @@ RESPOND WITH THIS EXACT JSON FORMAT (no other text):
 
         }
 
+    /// How a task's time passes and how an answer's examples run. The tests replace both, to check a
+    /// deadline without waiting for it.
+    type StepRuntime =
+        { Clock: TimeProvider
+          /// ExampleCheck.runWithExamples: the time limit, the script, then the examples
+          RunWithExamples: TimeSpan -> string -> string list -> Task<ExampleCheck.ExampleRun> }
+
     /// Attempts to solve a task using the Executor Agent
-    let private executeTask (ctx: EvolutionContext) (state: EvolutionState) (taskDef: TaskDefinition) =
+    let private executeTask (runtime: StepRuntime) (ctx: EvolutionContext) (state: EvolutionState) (taskDef: TaskDefinition) =
         task {
             // Every result reports the time the task really took; the display and the
             // knowledge ledger both read it.
             let stopwatch = Diagnostics.Stopwatch.StartNew()
+            let clock = runtime.Clock
 
             // 1. Retrieve Executor Agent
             let! agentOpt = ctx.Registry.GetAgent(state.ExecutorAgentId)
@@ -1135,19 +1143,20 @@ RESPOND WITH THIS EXACT JSON FORMAT (no other text):
                         DemoVisualization.showTaskStart taskDef.Goal taskDef.Constraints
 
                         let agentWithMsg = executor.ReceiveMessage(msg)
-                        use cts = new CancellationTokenSource()
-
-                        if taskDef.Timeout > TimeSpan.Zero then
-                            cts.CancelAfter(taskDef.Timeout)
+                        use cts =
+                            if taskDef.Timeout > TimeSpan.Zero then
+                                new CancellationTokenSource(taskDef.Timeout, clock)
+                            else
+                                new CancellationTokenSource()
 
                         let deadline =
                             if taskDef.Timeout > TimeSpan.Zero then
-                                Some(DateTime.UtcNow + taskDef.Timeout)
+                                Some(clock.GetUtcNow() + taskDef.Timeout)
                             else
                                 None
 
                         let remaining () =
-                            deadline |> Option.map (fun endTime -> endTime - DateTime.UtcNow)
+                            deadline |> Option.map (fun endTime -> endTime - clock.GetUtcNow())
 
                         let runWithTimeout label (work: Task<'T>) =
                             task {
@@ -1156,7 +1165,7 @@ RESPOND WITH THIS EXACT JSON FORMAT (no other text):
                                     cts.Cancel()
                                     return Choice2Of2($"{label} timeout expired")
                                 | Some r ->
-                                    let timeoutTask = Task.Delay(r)
+                                    let timeoutTask = Task.Delay(r, clock)
                                     let! completed = Task.WhenAny(work, timeoutTask)
 
                                     if Object.ReferenceEquals(completed, timeoutTask) then
@@ -1252,7 +1261,7 @@ RESPOND WITH THIS EXACT JSON FORMAT (no other text):
                                             Task.FromResult None
                                         else
                                             task {
-                                                let! run = runWithExamples (limit ()) script examples
+                                                let! run = runtime.RunWithExamples (limit ()) script examples
                                                 return Some run
                                             }
 
@@ -1803,8 +1812,8 @@ RESPOND WITH THIS EXACT JSON FORMAT (no other text):
             | None -> return None
         }
 
-    /// The main tick of the evolutionary loop
-    let rec step (ctx: EvolutionContext) (state: EvolutionState) =
+    /// step, on the given runtime.
+    let rec stepWith (runtime: StepRuntime) (ctx: EvolutionContext) (state: EvolutionState) =
         task {
             match state.CurrentTask with
             | Some taskDef ->
@@ -1828,12 +1837,12 @@ RESPOND WITH THIS EXACT JSON FORMAT (no other text):
                     | examples, None -> Task.FromResult examples
 
                 // 2. Execution Phase: Attempt to solve
-                let watch = Diagnostics.Stopwatch.StartNew()
-                let! result = executeTask ctx state taskDef
+                let started = runtime.Clock.GetTimestamp()
+                let! result = executeTask runtime ctx state taskDef
                 let! evaluation = judge result
 
                 // Both answers share the task's deadline. A Timeout of zero or less means no deadline.
-                let left = taskDef.Timeout - watch.Elapsed
+                let left = taskDef.Timeout - runtime.Clock.GetElapsedTime started
                 let hasTime = taskDef.Timeout <= TimeSpan.Zero || left > TimeSpan.Zero
 
                 // The evaluator rejected code whose examples passed, and said why: the executor answers
@@ -1850,7 +1859,7 @@ RESPOND WITH THIS EXACT JSON FORMAT (no other text):
                                 { withReview taskDef rejection with
                                     Timeout = if taskDef.Timeout > TimeSpan.Zero then left else taskDef.Timeout }
 
-                            let! revised = executeTask ctx state revisedTask
+                            let! revised = executeTask runtime ctx state revisedTask
                             let! verdict = judge revised
 
                             return
@@ -1861,7 +1870,7 @@ RESPOND WITH THIS EXACT JSON FORMAT (no other text):
                                         @ [ "--- REJECTED BY THE EVALUATOR, ANSWERED AGAIN ---"; rejection.Summary ]
                                         @ revised.ExecutionTrace
                                     // The whole task, both verdicts included.
-                                    Duration = watch.Elapsed },
+                                    Duration = runtime.Clock.GetElapsedTime started },
                                 verdict
                         }
                     | _ -> Task.FromResult((result, evaluation))
@@ -2140,7 +2149,7 @@ RESPOND WITH THIS EXACT JSON FORMAT (no other text):
                             CurrentTask = Some nextTask
                             TaskQueue = remainingQueue }
                     // Recursively call step to execute the task
-                    return! step ctx stateWithTask
+                    return! stepWith runtime ctx stateWithTask
                 | [] ->
                     // 1. Curriculum Phase: Generate new tasks
                     let! newTasks = generateTask ctx state
@@ -2155,8 +2164,12 @@ RESPOND WITH THIS EXACT JSON FORMAT (no other text):
                                 CurrentTask = Some first
                                 TaskQueue = rest }
                         // Recursively call step to execute the task
-                        return! step ctx stateWithTask
+                        return! stepWith runtime ctx stateWithTask
                     | [] ->
                         ctx.Logger "[Evolution] No tasks generated"
                         return state
         }
+
+    /// The main tick of the evolutionary loop
+    let step (ctx: EvolutionContext) (state: EvolutionState) =
+        stepWith { Clock = TimeProvider.System; RunWithExamples = runWithExamples } ctx state
