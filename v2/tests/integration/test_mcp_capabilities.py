@@ -39,7 +39,7 @@ def main():
     print("Running Integration Test: MCP Capabilities...")
     
     # Path to TARS executable
-    exe_path = r"c:\Users\spare\source\repos\tars\v2\src\Tars.Interface.Cli\bin\Debug\net10.0\Tars.Interface.Cli.exe"
+    exe_path = r"c:\Users\spare\source\repos\tars\v2\src\Tars.Interface.Cli\bin\Debug\net11.0\Tars.Interface.Cli.exe"
     if not os.path.exists(exe_path):
         fail(f"Executable not found at {exe_path}. Please build the project.")
 
