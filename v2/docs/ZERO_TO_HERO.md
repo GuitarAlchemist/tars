@@ -21,8 +21,8 @@ F# runs on .NET, so you get the entire .NET ecosystem (NuGet packages, cross-pla
 ### Setup
 
 ```bash
-# Install .NET 10 SDK
-# Windows: winget install Microsoft.DotNet.SDK.10
+# Install .NET 11 SDK
+# Windows: winget install Microsoft.DotNet.SDK.11
 # macOS: brew install dotnet@10
 # Linux: see https://dot.net/install
 

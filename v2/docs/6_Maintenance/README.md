@@ -36,7 +36,7 @@ See [`cargo_cult_analysis.md`](./cargo_cult_analysis.md) for the complete list o
 
 ### Environment Setup
 
-- **.NET 10.0 SDK**: Required for building
+- **.NET 11.0 SDK**: Required for building
 - **CUDA Toolkit**: Optional, for GPU acceleration
 - **Docker**: Optional, for containerized deployment
 

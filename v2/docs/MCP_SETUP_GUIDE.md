@@ -155,7 +155,7 @@ $env:GRAPHITI_URL = "http://localhost:8001"
 ### MCP Server Won't Start
 
 **Check:**
-1. .NET 10 SDK is installed: `dotnet --version`
+1. .NET 11 SDK is installed: `dotnet --version`
 2. Project builds: `dotnet build src/Tars.Interface.Cli/Tars.Interface.Cli.fsproj`
 3. All dependencies are restored
 

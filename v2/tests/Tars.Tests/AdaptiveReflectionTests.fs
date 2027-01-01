@@ -604,17 +604,74 @@ module AdaptiveReflectionTests =
             | [] -> Assert.Fail("Task was not completed")
         }
 
+    /// A clock that only moves when Advance is called; its timers fire then, on the caller's thread.
+    type private ManualClock() =
+        inherit TimeProvider()
+        let sync = obj ()
+        let start = DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
+        let mutable now = TimeSpan.Zero
+        let mutable timers: (Guid * TimeSpan * (unit -> unit)) list = []
+        let mutable created = 0
+
+        let remove id =
+            lock sync (fun () -> timers <- timers |> List.filter (fun (other, _, _) -> other <> id))
+
+        /// The time since the clock was made.
+        member _.Elapsed = lock sync (fun () -> now)
+
+        /// How many timers were ever asked for.
+        member _.TimersCreated = lock sync (fun () -> created)
+
+        member _.Advance(by: TimeSpan) =
+            let due =
+                lock sync (fun () ->
+                    now <- now + by
+                    let due, waiting = timers |> List.partition (fun (_, at, _) -> at <= now)
+                    timers <- waiting
+                    due)
+
+            for (_, _, fire) in due do
+                fire ()
+
+        override _.GetUtcNow() = start + lock sync (fun () -> now)
+        override _.TimestampFrequency = TimeSpan.TicksPerSecond
+        override _.GetTimestamp() = lock sync (fun () -> now.Ticks)
+
+        override _.CreateTimer(callback, state, dueTime, _) =
+            let id = Guid.NewGuid()
+
+            let schedule (dueTime: TimeSpan) =
+                remove id
+
+                if dueTime >= TimeSpan.Zero then
+                    lock sync (fun () -> timers <- (id, now + dueTime, (fun () -> callback.Invoke state)) :: timers)
+
+            schedule dueTime
+            lock sync (fun () -> created <- created + 1)
+
+            { new Threading.ITimer with
+                member _.Change(dueTime, _) =
+                    schedule dueTime
+                    true
+
+                member _.Dispose() = remove id
+
+                member _.DisposeAsync() =
+                    remove id
+                    ValueTask.CompletedTask }
+
     /// Runs one evolve step on a coding task with `goal`, the criteria "fact 5 = 120" and
-    /// `timeout`, whose executor answers with `answers`, in order (the last one repeats), with
-    /// `evaluator` and evolve's --run-code set to `runCode`, and gives `record` each task it
-    /// finishes. Returns the new state and every request the executor got.
-    let private stepRecordingWithin
+    /// `timeout`, on `runtime`, whose executor answers its nth request, from 1, with `answer n`, with
+    /// `evaluator` and evolve's --run-code set to `runCode`, and gives `record` each
+    /// task it finishes. Returns the new state and every request the executor got.
+    let private stepAnsweringOn
+        (runtime: Engine.StepRuntime)
         (record: Engine.TaskRecord -> unit)
         (timeout: TimeSpan)
         (goal: string)
         (evaluator: IEvaluationStrategy option)
         (runCode: bool)
-        (answers: string list)
+        (answer: int -> Task<string>)
         =
         task {
             let agent = createTestAgent ()
@@ -626,8 +683,10 @@ module AdaptiveReflectionTests =
                         task {
                             requests.Add(req.Messages |> List.map (fun m -> m.Content) |> String.concat "\n")
 
+                            let! text = answer requests.Count
+
                             return
-                                { Text = answers.[min (requests.Count - 1) (answers.Length - 1)]
+                                { Text = text
                                   Usage = None
                                   FinishReason = Some "stop"
                                   Raw = None }
@@ -691,9 +750,21 @@ module AdaptiveReflectionTests =
                   CurriculumAgentId = AgentId(Guid.NewGuid())
                   ExecutorAgentId = agent.Id }
 
-            let! newState = Engine.step ctx state
+            let! newState = Engine.stepWith runtime ctx state
             return newState, List.ofSeq requests
         }
+
+    /// stepAnsweringOn, whose executor answers with `answers`, in order (the last one repeats).
+    let private stepRecordingOn runtime record timeout goal evaluator runCode (answers: string list) =
+        stepAnsweringOn runtime record timeout goal evaluator runCode (fun n ->
+            Task.FromResult answers.[min (n - 1) (answers.Length - 1)])
+
+    /// stepRecordingOn, on the real clock, where the examples run in fsi.
+    let private stepRecordingWithin record =
+        stepRecordingOn
+            { Clock = TimeProvider.System
+              RunWithExamples = Engine.runWithExamples }
+            record
 
     /// stepRecordingWithin, with the records ignored.
     let private stepWithin = stepRecordingWithin ignore
@@ -954,35 +1025,122 @@ module AdaptiveReflectionTests =
     [<Fact>]
     let ``A rejected answer's new answer runs within the time the task has left`` () =
         task {
-            if not (TestHelpers.requireTools()) then () else
-            // The first answer and its 6 s verdict use part of the task's 25 s. The new answer's code
-            // would run 60 s: it is stopped at the task's deadline, not 25 s after the verdict. The
-            // first answer's check runs fsi in three steps, one after the other, so under load it
-            // can take 10 s.
+            // The first answer's examples pass, and its verdict takes 6 s of the task's 25 s. The new
+            // answer's code never ends: it must start with the 19 s left, not with 25 s again. Only the
+            // test moves the clock, and nothing runs in fsi, so a slow machine changes nothing.
+            let clock = ManualClock()
             let judged = ResizeArray()
+            let reviewer = rejectsOnce "The code uses List.rev, which the constraints forbid." judged
 
-            let slow =
-                "```fsharp\nlet rec fact n = if n <= 1 then 1 else n * fact (n - 1)\nSystem.Threading.Thread.Sleep 60000\n```"
+            let slowReviewer =
+                { new IEvaluationStrategy with
+                    member _.Evaluate(taskDef, result) =
+                        if judged.Count = 0 then
+                            clock.Advance(TimeSpan.FromSeconds 6.0)
 
-            let watch = Diagnostics.Stopwatch.StartNew()
+                        reviewer.Evaluate(taskDef, result) }
+
+            // When each answer's code starts, whether it is the endless one, and its time limit
+            let runs = ResizeArray()
+
+            let runWithExamples (limit: TimeSpan) (script: string) (_: string list) =
+                let endless = script.Contains "while true"
+                runs.Add((clock.Elapsed, endless, limit))
+
+                if endless then
+                    clock.Advance limit
+                    Task.FromResult(ExampleCheck.CodeFailed $"It did not finish within {limit.TotalSeconds:F0} s.")
+                else
+                    Task.FromResult ExampleCheck.ExamplesPassed
 
             let! newState, requests =
-                stepWithin
+                stepRecordingOn
+                    { Clock = clock
+                      RunWithExamples = runWithExamples }
+                    ignore
                     (TimeSpan.FromSeconds 25.0)
                     "Write `fact : int -> int` in F#"
-                    (Some(slowlyRejectsOnce (TimeSpan.FromSeconds 6.0) judged))
+                    (Some slowReviewer)
                     true
-                    [ "```fsharp\nlet rec fact n = if n <= 1 then 1 else n * fact (n - 1)\n```"; slow ]
+                    [ "```fsharp\nlet rec fact n = if n <= 1 then 1 else n * fact (n - 1)\n```"
+                      "```fsharp\nlet fact n = n\nwhile true do ()\n```" ]
 
-            let elapsed = watch.Elapsed
             Assert.Equal(2, requests.Length)
-            Assert.True(elapsed < TimeSpan.FromSeconds 30.0, $"{elapsed}")
+
+            Assert.Equal<(TimeSpan * bool * TimeSpan) list>(
+                [ TimeSpan.Zero, false, TimeSpan.FromSeconds 25.0
+                  TimeSpan.FromSeconds 6.0, true, TimeSpan.FromSeconds 19.0 ],
+                List.ofSeq runs
+            )
 
             match newState.CompletedTasks with
             | completed :: _ ->
                 Assert.False(completed.Success)
                 // The reported duration is the whole task's, the 6 s verdict included.
-                Assert.True(completed.Duration > elapsed - TimeSpan.FromSeconds 2.0, $"{completed.Duration} of {elapsed}")
+                Assert.Equal(TimeSpan.FromSeconds 25.0, completed.Duration)
+            | [] -> Assert.Fail("Task was not completed")
+        }
+
+    [<Fact>]
+    let ``A rejected answer's new answer is given up at the task's deadline`` () =
+        task {
+            // As above, but the executor never sends its new answer. The task ends 25 s after it
+            // started, not before, and not 25 s after the 6 s verdict.
+            let clock = ManualClock()
+            let judged = ResizeArray()
+            let reviewer = rejectsOnce "The code uses List.rev, which the constraints forbid." judged
+
+            let slowReviewer =
+                { new IEvaluationStrategy with
+                    member _.Evaluate(taskDef, result) =
+                        if judged.Count = 0 then
+                            clock.Advance(TimeSpan.FromSeconds 6.0)
+
+                        reviewer.Evaluate(taskDef, result) }
+
+            let askedAgain = TaskCompletionSource<TimeSpan * int>(TaskCreationOptions.RunContinuationsAsynchronously)
+            let never = TaskCompletionSource<string>()
+
+            let step =
+                stepAnsweringOn
+                    { Clock = clock
+                      RunWithExamples = fun _ _ _ -> Task.FromResult ExampleCheck.ExamplesPassed }
+                    ignore
+                    (TimeSpan.FromSeconds 25.0)
+                    "Write `fact : int -> int` in F#"
+                    (Some slowReviewer)
+                    true
+                    (fun n ->
+                        if n = 1 then
+                            Task.FromResult "```fsharp\nlet rec fact n = if n <= 1 then 1 else n * fact (n - 1)\n```"
+                        else
+                            askedAgain.TrySetResult((clock.Elapsed, clock.TimersCreated)) |> ignore
+                            never.Task)
+
+            // Only bounds how long a broken step hangs: no assertion depends on the machine's speed.
+            let patience = TimeSpan.FromSeconds 60.0
+            let! askedAt, timersThen = askedAgain.Task.WaitAsync patience
+            Assert.Equal(TimeSpan.FromSeconds 6.0, askedAt)
+
+            // The step sets its time limit just after it asks: wait for it before moving the clock.
+            let waited = Diagnostics.Stopwatch.StartNew()
+
+            while clock.TimersCreated = timersThen && waited.Elapsed < patience do
+                do! Task.Delay 5
+
+            Assert.True(clock.TimersCreated > timersThen, "The new answer has no time limit.")
+
+            clock.Advance(TimeSpan.FromSeconds 18.999)
+            Assert.False(step.IsCompleted, "The new answer was given up before the deadline.")
+
+            clock.Advance(TimeSpan.FromMilliseconds 1.0)
+            let! newState, requests = step.WaitAsync patience
+            Assert.Equal(2, requests.Length)
+
+            match newState.CompletedTasks with
+            | completed :: _ ->
+                Assert.False(completed.Success)
+                Assert.Equal(TimeSpan.FromSeconds 25.0, completed.Duration)
             | [] -> Assert.Fail("Task was not completed")
         }
 

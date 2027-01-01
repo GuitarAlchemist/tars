@@ -16,7 +16,7 @@ hypotheses originating in ga.
 
 ## Architecture invariant
 
-All active development lives in **`v2/`** (`v2/Tars.sln`, `net10.0`); `v1/` is
+All active development lives in **`v2/`** (`v2/Tars.sln`, `net11.0`); `v1/` is
 legacy C# kept for reference, and CI targets `v2/` only. **F# throughout** —
 functional-first, immutable types, `Result<>` for errors. LLM access is **always**
 via `LlmFactory.create(logger)`, never `DefaultLlmService` directly.

@@ -11,7 +11,7 @@ irm https://raw.githubusercontent.com/GuitarAlchemist/tars/main/v2/scripts/setup
 
 | Component | Command to Install | Verify |
 |-----------|-------------------|--------|
-| .NET 10 SDK | `winget install Microsoft.DotNet.SDK.10` | `dotnet --version` |
+| .NET 11 SDK | `winget install Microsoft.DotNet.SDK.11` | `dotnet --version` |
 | Git | `winget install Git.Git` | `git --version` |
 | Ollama | `winget install Ollama.Ollama` | `ollama --version` |
 | CUDA (GPU) | `winget install Nvidia.CUDA` | `nvidia-smi` |

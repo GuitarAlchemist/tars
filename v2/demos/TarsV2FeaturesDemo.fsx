@@ -4,8 +4,8 @@
 /// Demonstrates: AgentWorkflow, Budget, K-Theory Analysis, and Agentic Patterns
 /// </summary>
 
-#r "../src/Tars.Core/bin/Debug/net10.0/Tars.Core.dll"
-#r "../src/Tars.Cortex/bin/Debug/net10.0/Tars.Cortex.dll"
+#r "../src/Tars.Core/bin/Debug/net11.0/Tars.Core.dll"
+#r "../src/Tars.Cortex/bin/Debug/net11.0/Tars.Cortex.dll"
 
 open System
 open System.Threading

@@ -30,7 +30,7 @@ def fail(msg):
 def main():
     print("Running Cognitive Eval: Budget Governor (Resource Control)...")
     
-    exe_path = r"c:\Users\spare\source\repos\tars\v2\src\Tars.Interface.Cli\bin\Debug\net10.0\Tars.Interface.Cli.exe"
+    exe_path = r"c:\Users\spare\source\repos\tars\v2\src\Tars.Interface.Cli\bin\Debug\net11.0\Tars.Interface.Cli.exe"
     cmd = [exe_path, "mcp", "server"]
     
     process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr, text=True, bufsize=1)

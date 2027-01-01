@@ -32,7 +32,7 @@ def read_response(process):
 def main():
     # Use the compiled exe directly
     cmd = [
-        r"c:\Users\spare\source\repos\tars\v2\src\Tars.Interface.Cli\bin\Debug\net10.0\Tars.Interface.Cli.exe", 
+        r"c:\Users\spare\source\repos\tars\v2\src\Tars.Interface.Cli\bin\Debug\net11.0\Tars.Interface.Cli.exe", 
         "mcp", "server"
     ]
     

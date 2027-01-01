@@ -4,7 +4,7 @@ Welcome! This guide will help you get started with TARS v2.
 
 ## Prerequisites
 
-- **.NET 10.0 SDK** or later
+- **.NET 11.0 SDK** or later
 - **Docker** (optional, for containerized deployment)
 - **CUDA-capable GPU** (optional, for accelerated inference)
 

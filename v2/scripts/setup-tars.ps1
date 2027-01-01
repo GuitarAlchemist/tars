@@ -129,12 +129,12 @@ else {
 }
 
 # Install .NET SDK
-if (-not (Test-Command "dotnet") -or -not ((dotnet --list-sdks) -match "10\.")) {
+if (-not (Test-Command "dotnet") -or -not ((dotnet --list-sdks) -match "11\.")) {
     if ($UseChocolatey) {
         Install-Choco "dotnet-sdk" ".NET SDK"
     }
     else {
-        Install-Winget "Microsoft.DotNet.SDK.10" ".NET 10 SDK"
+        Install-Winget "Microsoft.DotNet.SDK.11" ".NET 11 SDK"
     }
 }
 else {
